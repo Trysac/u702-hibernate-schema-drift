@@ -3,32 +3,35 @@
 ## Running
 
 ```sh
-mvn test                  # JUnit 5 and jqwik tests, with a JaCoCo report in target/site/jacoco/
-java scripts/Check.java   # every gate, as CI and the factory run it
+mvn test
 ```
 
 ## Policy
 
-- Line coverage of the library (measured by JaCoCo) must stay at or above 80 %; the gate fails
-  below it.
-- Tests exercise the public API. They assert every observable effect: returned values, thrown
-  exceptions (`assertThrows`) and their messages.
-- Property tests (jqwik `@Property`) state invariants such as idempotence or round trips.
-- Each bug fix starts with a failing test that reproduces it.
-- Tests are deterministic: no network, no wall clock, no dependence on test order.
+- The suite contains JUnit 5 tests executed by Maven.
+- Tests build real Hibernate `Metadata` with `MetadataSources` from annotated entity classes and use an H2 in-memory database through `JdbcDataSource`.
+- Tests assert returned `DriftReport` contents, `Difference` kinds and messages, and thrown `AssertionError` behavior.
+- Tests use no network and no remote service.
+- Each test creates its own H2 in-memory database name.
+- No jqwik property tests or `@Tag("conformance")` tests are present in `src/test`.
 
 ## Tiers
 
-- Local tier (every gate run, coverage measured here): unit and property tests, plus conformance
-  on small fixtures kept in the repository.
-- CI tier: conformance that needs an external tool or a download. Tag the test class or method
-  with `@Tag("conformance")`; Surefire excludes the tag unless `scripts/Check.java` runs with
-  `FABRICA_CI=1`, while the lint gate always compiles it. The CI `conformance` job sets
-  `FABRICA_CI=1` and runs the full suite. Tools are installed by the optional
-  `ci/conformance-setup.sh` (bash, CI only; verify every download against a pinned SHA-256), and
-  tests skip cleanly (`Assumptions.assumeTrue`) when their tool is missing.
+All tests are in one local JUnit 5 tier; there is no separate CI conformance tier in the test code.
 
 ## Layout
 
-Tests live in `src/test/java/` in the library's package, one `*Test.java` class per area.
-Fixtures and golden files go in `src/test/resources/fixtures/`.
+The only test class is `src/test/java/io/github/trysac/hibernate_schema_drift/SchemaDriftTest.java`. It contains:
+
+- `missingTableReportsMissingTable`: missing entity table reports `MISSING_TABLE` with `table 'orders' does not exist`.
+- `missingColumnReportsMissingColumn`: missing mapped columns report `MISSING_COLUMN` for `orders.code` and `orders.total`.
+- `lengthMismatchReportsLengthMismatch`: `VARCHAR(50)` against a length-100 mapping reports `LENGTH_MISMATCH`.
+- `nullabilityMismatchReportsNullabilityMismatch`: a nullable column against `nullable = false` reports `NULLABILITY_MISMATCH`.
+- `typeMismatchReportsTypeMismatch`: an integer column against a string mapping reports `TYPE_MISMATCH`.
+- `unmappedRequiredColumnReportsError`: an unmapped `NOT NULL` column without a default reports `UNMAPPED_REQUIRED_COLUMN`.
+- `unmappedNullableColumnReportsWarning`: an unmapped nullable column reports `UNMAPPED_COLUMN` with `WARNING` severity and does not fail `assertNoDrift()`.
+- `ignoredTablePatternIsRespected`: the pattern `flyway_*` skips the `flyway_test` entity table.
+- `schemaCreatedByHibernateHasNoDifferences` (display name `a Hibernate schema gives no differences`): a table created with SQL matching the entity gives zero differences.
+- `propertyAccessEntityIsSupported`: an entity mapped through getter annotations is compared.
+- `assertNoDriftThrowsWithSortedErrors`: `assertNoDrift()` throws `AssertionError` with errors sorted by table and column.
+- `tableAndColumnNamesAreCaseInsensitive`: an uppercase table and columns compare equal to the lowercase mapping.

@@ -2,24 +2,27 @@
 
 ## Threat model
 
-`io.github.trysac:hibernate-schema-drift` is a pure library without I/O. The main risks are:
+`io.github.trysac:hibernate-schema-drift` is a library that reads Hibernate `Metadata` and JDBC `DatabaseMetaData` through a caller-supplied `DataSource`. It does not execute DDL or DML SQL statements itself.
 
-- **Supply chain**: a compromised dependency, Maven plugin or CI action. Mitigation: standard
-  library only, every plugin and dependency pinned to an exact version in `pom.xml`, OSV-Scanner
-  over every artifact Maven resolves and over `pom.xml` in the gates, Dependabot weekly updates,
-  actions pinned by commit SHA, minimal workflow permissions.
-- **Leaked secrets**: tokens committed by mistake. Mitigation: `gitleaks` runs in the local gates
-  and in CI; `.env` files are git-ignored.
-- **Insecure code**: command injection, unsafe deserialization, disabled TLS verification.
-  Mitigation: Error Prone and javac `-Xlint:all` with warnings as errors, and the factory's Semgrep
-  rules (`.semgrep/factory-rules.yml`, `nosemgrep` ignored); fix the code instead of silencing it.
-- **Untrusted input**: callers may pass hostile strings. Mitigation: validate input and throw
-  explicit, documented exceptions; never deserialize untrusted bytes with `ObjectInputStream`;
-  never start a shell with untrusted data.
+Defended:
+
+- The library only calls `DataSource.getConnection()` and JDBC metadata methods (`getTables`, `getColumns`, `getMetaData`); it does not issue `CREATE`, `ALTER`, `INSERT`, `UPDATE`, or `DELETE` statements.
+- JDBC `SQLException` failures are wrapped in `IllegalStateException` with the message `Failed to read database schema`; the original exception is kept as the cause.
+- No deserialization, shell execution, or network client is implemented in the library.
+- Entity classes are resolved by reflection from the Hibernate `PersistentClass` and mapped fields/accessors are read through annotations; the library does not load arbitrary serialized data.
+
+Not defended:
+
+- Authentication and authorization are delegated to the supplied `DataSource` and JDBC driver; the library does not restrict the database permissions of that `DataSource`.
+- Credentials, connection strings, and driver configuration are owned by the caller and are not stored or validated by the library.
+- A malicious or defective JDBC driver, `DataSource`, Hibernate `Metadata`, or entity class is trusted code. Entity class loading is performed with `Class.forName` when the Hibernate API returns a class name.
+- Ignored-table patterns are converted to regular expressions by escaping `.` and replacing `*` with `.*`; other regular-expression metacharacters are not escaped, and pattern execution can consume CPU on pathological input.
+- The library inspects only entity tables and columns. It does not inspect migrations, indexes, foreign keys, triggers, or other database objects.
+- Error messages include table and column names taken from the mapping and JDBC metadata; callers should avoid sensitive names in diagnostics they expose.
+- The library does not guarantee that a called JDBC driver limits database work to metadata reads.
 
 ## Publishing
 
-Releases are git tags; publishing to Maven Central needs a namespace account and a signing key,
-which are never stored in the repository.
+Releases are git tags; publishing to Maven Central needs a namespace account and a signing key, which are never stored in the repository.
 
-To report a vulnerability, see [SECURITY.md](../SECURITY.md).
+Report vulnerabilities through the repository issue tracker.
