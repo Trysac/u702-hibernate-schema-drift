@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.UUID;
 import javax.sql.DataSource;
 import org.h2.jdbcx.JdbcDataSource;
 import org.hibernate.boot.Metadata;
@@ -204,6 +205,41 @@ class SchemaDriftTest {
     assertEquals(0, report.getDifferences().size());
   }
 
+  @Test
+  void javaTypeWithoutJdbcMappingIsNotReportedAsTypeMismatch() throws Exception {
+    Metadata metadata = buildMetadata(Token.class);
+    DataSource dataSource = createDataSource("m12");
+    execute(dataSource, "CREATE TABLE token (id BIGINT PRIMARY KEY, ref VARCHAR(36))");
+    DriftReport report = SchemaDrift.compare(metadata, dataSource);
+    assertTrue(
+        report.getDifferences().stream()
+            .noneMatch(d -> d.getKind() == DifferenceKind.TYPE_MISMATCH),
+        () -> "unexpected TYPE_MISMATCH: " + report.getDifferences());
+  }
+
+  @Test
+  void underscoreInTableNameDoesNotMatchOtherTables() throws Exception {
+    Metadata metadata = buildMetadata(OrderItem.class);
+    DataSource dataSource = createDataSource("m13");
+    execute(dataSource, "CREATE TABLE order_item (id BIGINT PRIMARY KEY)");
+    // 'orderXitem' would match LIKE 'order_item' if '_' were not escaped
+    execute(dataSource, "CREATE TABLE orderXitem (id BIGINT PRIMARY KEY, code VARCHAR(10))");
+    DriftReport report = SchemaDrift.compare(metadata, dataSource);
+    assertEquals(0, report.getDifferences().size(), () -> "" + report.getDifferences());
+  }
+
+  @Test
+  void regexMetacharactersInIgnorePatternAreLiteral() throws Exception {
+    Metadata metadata = buildMetadata(IgnoredEntity.class);
+    DataSource dataSource = createDataSource("m14");
+    // Unbalanced '(' would be an invalid regex; it must be matched literally, so 'flyway_test'
+    // is not ignored and its absence is reported.
+    DriftReport report = SchemaDrift.compare(metadata, dataSource, "(flyway_*");
+    assertTrue(
+        report.getDifferences().stream()
+            .anyMatch(d -> d.getKind() == DifferenceKind.MISSING_TABLE));
+  }
+
   // Helper methods
 
   private Metadata buildMetadata(Class<?>... entities) {
@@ -278,6 +314,33 @@ class SchemaDriftTest {
   @Entity
   @Table(name = "flyway_test")
   public static class IgnoredEntity {
+    @Id private Long id;
+
+    public Long getId() {
+      return id;
+    }
+  }
+
+  @Entity
+  @Table(name = "token")
+  public static class Token {
+    @Id private Long id;
+
+    @Column(length = 36)
+    private UUID ref;
+
+    public Long getId() {
+      return id;
+    }
+
+    public UUID getRef() {
+      return ref;
+    }
+  }
+
+  @Entity
+  @Table(name = "order_item")
+  public static class OrderItem {
     @Id private Long id;
 
     public Long getId() {

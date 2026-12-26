@@ -25,6 +25,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.hibernate.boot.Metadata;
 import org.hibernate.mapping.PersistentClass;
@@ -178,8 +180,24 @@ public final class SchemaDrift {
   }
 
   private boolean matchesPattern(String value, String pattern) {
-    String regex = pattern.replace(".", "\\.").replace("*", ".*");
+    String regex =
+        Arrays.stream(pattern.split("\\*", -1))
+            .map(Pattern::quote)
+            .collect(Collectors.joining(".*"));
     return value.matches(regex);
+  }
+
+  private static String escapeSearch(DatabaseMetaData dbMeta, String name) throws SQLException {
+    String escape = dbMeta.getSearchStringEscape();
+    StringBuilder sb = new StringBuilder();
+    for (int i = 0; i < name.length(); i++) {
+      char c = name.charAt(i);
+      if (c == '_' || c == '%' || String.valueOf(c).equals(escape)) {
+        sb.append(escape);
+      }
+      sb.append(c);
+    }
+    return sb.toString();
   }
 
   private Map<String, String> readDatabaseTables(DatabaseMetaData dbMeta) throws SQLException {
@@ -252,7 +270,7 @@ public final class SchemaDrift {
   private Map<String, ColumnInfo> readActualColumns(DatabaseMetaData dbMeta, String tableName)
       throws SQLException {
     Map<String, ColumnInfo> columns = new HashMap<>();
-    try (ResultSet rs = dbMeta.getColumns(null, null, tableName, "%")) {
+    try (ResultSet rs = dbMeta.getColumns(null, null, escapeSearch(dbMeta, tableName), "%")) {
       while (rs.next()) {
         String originalName = rs.getString("COLUMN_NAME");
         String key = originalName.toLowerCase(Locale.ROOT);
@@ -382,7 +400,9 @@ public final class SchemaDrift {
 
   private void compareColumnDetails(
       String tableName, MappedColumn mapped, ColumnInfo actual, DriftReport report) {
-    if (!typesMatch(mapped.jdbcType(), actual.dataType())) {
+    // Java types without a JDBC mapping (UUID, Instant, enums, ...) cannot be compared: skip them
+    // instead of reporting a false TYPE_MISMATCH.
+    if (mapped.jdbcType() != Types.OTHER && !typesMatch(mapped.jdbcType(), actual.dataType())) {
       report.add(
           new Difference(
               tableName,

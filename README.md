@@ -43,7 +43,7 @@ report.assertNoDrift(); // throws AssertionError if an ERROR-level difference ex
 ### Public API
 
 - `SchemaDrift.compare(Metadata, DataSource)` returns a `DriftReport` and ignores no tables.
-- `SchemaDrift.compare(Metadata, DataSource, String...)` and `SchemaDrift.compare(Metadata, DataSource, Collection<String>)` ignore entity tables whose names match any supplied pattern. Matching is case-insensitive and `*` is a wildcard; the pattern is applied as a regular expression after escaping `.` and replacing `*` with `.*`.
+- `SchemaDrift.compare(Metadata, DataSource, String...)` and `SchemaDrift.compare(Metadata, DataSource, Collection<String>)` ignore entity tables whose names match any supplied pattern. Matching is case-insensitive and `*` is a wildcard; every literal part of the pattern is quoted and each `*` becomes `.*`, so regex metacharacters such as `(`, `$` and `+` are matched literally.
 - `DriftReport.getDifferences()` returns an unmodifiable list of `Difference` objects.
 - `DriftReport.assertNoDrift()` throws `AssertionError` when any `ERROR` difference exists. The error text begins with `Schema drift detected:` and contains one line per error, sorted by table name (case-insensitive) and then column name (case-insensitive, nulls first). Warnings do not cause an exception.
 - `Difference` exposes `getTable()`, `getColumn()` (null for table-level differences), `getKind()`, and `getMessage()`.
