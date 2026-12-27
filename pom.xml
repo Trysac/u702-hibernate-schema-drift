@@ -78,6 +78,7 @@
       <groupId>com.h2database</groupId>
       <artifactId>h2</artifactId>
       <version>2.6.260</version>
+      <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>jakarta.persistence</groupId>
