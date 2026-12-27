@@ -9,4 +9,5 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Added SchemaDrift utility to compare Hibernate entity mappings with the database schema and report differences.
 - Initial project structure from the factory utility template.
